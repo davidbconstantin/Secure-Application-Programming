@@ -53,36 +53,76 @@ function auth(req, res, next) {
   if (!req.session.user) return res.redirect("/");
   next();
 }
-app.get("/", (req, res) => res.render("index"));
+// Display the registration confirmation once.
+app.get("/", (req, res) => {
+  const registered = req.session.registered === true;
+  delete req.session.registered;
+
+  res.render("index", { registered });
+});
+
 app.post("/register", (req, res) => {
-  const { email, password } = req.body;
+  const { password } = req.body;
+
+  // Remove extra spaces and normalise the email address.
+  const email =
+    typeof req.body.email === "string"
+      ? req.body.email.trim().toLowerCase()
+      : "";
+
+  // Validate the email address.
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+      email.length > 254) {
+    audit("input_rejected", req);
+    return res.status(400).send("Please enter a valid email address.");
+  }
+
+  // Validate the password length.
   if (
-    typeof email !== "string" ||
-    !/^\S+@\S+\.\S+$/.test(email) ||
-    email.length > 254 ||
     typeof password !== "string" ||
     password.length < 12 ||
     password.length > 128
   ) {
     audit("input_rejected", req);
-    return res.status(400).send("Invalid registration");
-  }
-  try {
-    db.prepare("INSERT INTO users(email,password) VALUES (?,?)").run(
-      email,
-      hash(password),
+    return res.status(400).send(
+      "Password must contain between 12 and 128 characters."
     );
+  }
+
+  try {
+    // Store the hashed password using a parameterised query.
+    db.prepare(
+      "INSERT INTO users(email,password) VALUES (?,?)"
+    ).run(email, hash(password));
+
   } catch (e) {
-    if (e.code === "ERR_SQLITE_ERROR" && String(e.message).includes("UNIQUE"))
-      return res.status(409).send("Account already exists");
+    if (
+      e.code === "ERR_SQLITE_ERROR" &&
+      String(e.message).includes("UNIQUE")
+    ) {
+      audit("registration_rejected", req);
+      return res.status(409).send("Account already exists.");
+    }
+
     throw e;
   }
+
   audit("registered", req);
+
+  // Confirm successful registration.
+  req.session.registered = true;
   res.redirect("/");
 });
 const attempts = new Map();
+// Limit login attempts to 5 per minute per IP address.
 app.post("/login", (req, res) => {
-  const { email, password } = req.body;
+  const { password } = req.body;
+
+  // Apply the same email normalisation used in registration.
+  const email =
+    typeof req.body.email === "string"
+      ? req.body.email.trim().toLowerCase()
+      : "";
   const now = Date.now();
   const key = req.ip;
   let entry = attempts.get(key);

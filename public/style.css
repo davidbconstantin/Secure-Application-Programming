@@ -1,1 +1,9 @@
 body{font:16px system-ui;background:#f4f5f7;color:#20242a}main{max-width:640px;margin:32px auto;padding:24px;background:white}label{display:block;margin:12px 0}input:not([type=hidden]),textarea{display:block;width:95%;padding:8px}button{padding:8px 14px}article{border-top:1px solid #ccc;overflow-wrap:anywhere;white-space:pre-wrap}
+/* Successful registration message */
+.success-message {
+    background-color: #e8f5e9;
+    color: #2e7d32;
+    padding: 10px;
+    border-radius: 4px;
+    margin-bottom: 15px;
+}
