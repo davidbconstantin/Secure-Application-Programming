@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>XSS Demonstration</title>
+    <link rel="stylesheet" href="/style.css">
+    <script src="/preview.js" defer></script>
+</head>
+<body>
+    <main>
+        <h1>XSS Demonstration</h1>
+
+        <h2>Reflected XSS</h2>
+
+        <form method="get" action="/demo/xss">
+            <label>Search
+                <input name="q">
+            </label>
+            <button>Submit</button>
+        </form>
+
+        <p>Search: <%= q %></p>
+
+        <h2>Stored XSS</h2>
+        <p><%= sampleNote %></p>
+
+        <h2>DOM-based XSS</h2>
+        <p id="preview"></p>
+
+        <a href="/notes">Return to notes</a>
+    </main>
+</body>
+</html>

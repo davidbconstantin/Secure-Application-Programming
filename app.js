@@ -200,6 +200,24 @@ app.get("/demo/sql", auth, (req, res) => {
     demo.close();
   }
 });
+
+// Demonstration of the three XSS input contexts.
+app.get("/demo/xss", auth, (req, res) => {
+  const q =
+    typeof req.query.q === "string"
+      ? req.query.q.slice(0, 200)
+      : "";
+
+  // Get the latest note from the database.
+  const note = db.prepare(
+    "SELECT body FROM notes WHERE owner=? ORDER BY id DESC LIMIT 1"
+  ).get(req.session.user);
+
+  res.render("xss-demo", {
+    q,
+    sampleNote: note ? note.body : "No notes available"
+  });
+});
 app.post("/notes", auth, (req, res) => {
   const body = req.body.body;
   if (typeof body !== "string" || !body.trim() || body.length > 2000) {
