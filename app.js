@@ -156,6 +156,8 @@ app.post("/login", (req, res) => {
     res.redirect("/notes");
   });
 });
+
+//search functiopnality
 app.get("/notes", auth, (req, res) => {
   const q = typeof req.query.q === "string" ? req.query.q.slice(0, 200) : "";
   const notes = db
@@ -164,6 +166,39 @@ app.get("/notes", auth, (req, res) => {
     )
     .all(req.session.user, "%" + q + "%");
   res.render("notes", { notes, q });
+});
+
+// Local SQL injection demonstration using fictional data.
+app.get("/demo/sql", auth, (req, res) => {
+  const demo = new DatabaseSync(":memory:");
+
+  try {
+    demo.exec(`
+      CREATE TABLE sample_notes (body TEXT);
+      INSERT INTO sample_notes VALUES ('University assignment');
+      INSERT INTO sample_notes VALUES ('Shopping list');
+      INSERT INTO sample_notes VALUES ('Today''s meeting');
+    `);
+
+    const search =
+      typeof req.query.q === "string" ? req.query.q : "";
+
+    // Compare SQL construction with parameter binding.
+    const unsafeQuery =
+      "SELECT body FROM sample_notes WHERE body LIKE '%" +
+      search + "%'";
+
+    const safeResults = demo
+      .prepare("SELECT body FROM sample_notes WHERE body LIKE ?")
+      .all("%" + search + "%");
+
+    res.json({
+      constructedQuery: unsafeQuery,
+      parameterisedResults: safeResults
+    });
+  } finally {
+    demo.close();
+  }
 });
 app.post("/notes", auth, (req, res) => {
   const body = req.body.body;
