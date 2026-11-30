@@ -34,10 +34,39 @@ function audit(event, req) {
 function hash(password, salt = crypto.randomBytes(16).toString("hex")) {
   return salt + ":" + crypto.scryptSync(password, salt, 64).toString("hex");
 }
+//start of of secure password verification for secure breanch 
+// Verify the password against the stored hash.
 function valid(password, stored) {
-  const candidate = hash(password, stored.split(":")[0]);
-  return crypto.timingSafeEqual(Buffer.from(candidate), Buffer.from(stored));
+  if (typeof password !== "string" ||
+      typeof stored !== "string") {
+    return false;
+  }
+
+  const parts = stored.split(":");
+
+  // Check that the stored password has a valid format.
+  if (
+    parts.length !== 2 ||
+    !/^[a-f0-9]{32}$/.test(parts[0]) ||
+    !/^[a-f0-9]{128}$/.test(parts[1])
+  ) {
+    return false;
+  }
+
+  const candidate = hash(password, parts[0]);
+
+  const candidateBuffer = Buffer.from(candidate);
+  const storedBuffer = Buffer.from(stored);
+
+  // Prevent errors caused by different buffer lengths.
+  if (candidateBuffer.length !== storedBuffer.length) {
+    return false;
+  }
+
+  return crypto.timingSafeEqual(candidateBuffer, storedBuffer);
 }
+//end of secure password verification for secure breanch 
+
 app.use((req, res, next) => {
   req.session.csrf ||= crypto.randomBytes(32).toString("hex");
   res.locals.csrf = req.session.csrf;
@@ -134,19 +163,34 @@ app.post("/login", (req, res) => {
     audit("login_limited", req);
     return res.status(429).send("Try again in one minute");
   }
-  const u =
-    typeof email === "string" &&
-    db.prepare("SELECT * FROM users WHERE email=?").get(email);
-  if (
-    typeof password !== "string" ||
-    password.length > 128 ||
-    !u ||
-    !valid(password, u.password)
-  ) {
-    entry.count++;
-    audit("login_failed", req);
-    return res.status(401).send("Invalid credentials");
-  }
+
+  //login validation input for secure branch
+  // Validate login details before accessing the database.
+if (
+  !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+  email.length > 254 ||
+  typeof password !== "string" ||
+  password.length < 12 ||
+  password.length > 128
+) {
+  entry.count++;
+  audit("login_failed", req);
+  return res.status(401).send("Invalid credentials");
+}
+
+// Retrieve the account using a parameterised query.
+const u = db
+  .prepare("SELECT * FROM users WHERE email=?")
+  .get(email);
+
+// Reject incorrect credentials.
+if (!u || !valid(password, u.password)) {
+  entry.count++;
+  audit("login_failed", req);
+  return res.status(401).send("Invalid credentials");
+}
+//end of secure branch login validation input
+
   attempts.delete(key);
   // Replace the session ID after login.
   req.session.regenerate((err) => {
