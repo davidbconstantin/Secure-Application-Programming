@@ -12,13 +12,25 @@ app.set("view engine", "ejs");
 app.use(helmet());
 app.use(express.urlencoded({ extended: false, limit: "16kb" }));
 app.use(express.static("public"));
+
+
+// Configure session security for commit 6
 app.use(
   session({
+    name: "securenotes.sid",
     secret:
-      process.env.SESSION_SECRET || crypto.randomBytes(32).toString("hex"),
+      process.env.SESSION_SECRET ||
+      crypto.randomBytes(32).toString("hex"),
+
     resave: false,
     saveUninitialized: false,
-    cookie: { httpOnly: true, sameSite: "strict", maxAge: 1800000 },
+
+    cookie: {
+      httpOnly: true,
+      sameSite: "strict",
+      secure: process.env.NODE_ENV === "production",
+      maxAge: 30 * 60 * 1000,
+    },
   }),
 );
 // Log event names only, never passwords or note contents.
@@ -67,15 +79,35 @@ function valid(password, stored) {
 }
 //end of secure password verification for secure breanch 
 
+// Generate and validate CSRF tokens for comit 6
 app.use((req, res, next) => {
-  req.session.csrf ||= crypto.randomBytes(32).toString("hex");
+
+  // Generate a token for the current session.
+  if (!req.session.csrf) {
+    req.session.csrf = crypto.randomBytes(32).toString("hex");
+  }
+
   res.locals.csrf = req.session.csrf;
   res.locals.user = req.session.user;
+
+  // Prevent sensitive pages from being cached.
   res.set("Cache-Control", "no-store");
-  if (req.method === "POST" && req.body.csrf !== req.session.csrf) {
-    audit("csrf_rejected", req);
-    return res.status(403).send("Invalid token");
+
+  // Validate tokens for requests that modify data.
+  const protectedMethods = ["POST", "PUT", "PATCH", "DELETE"];
+
+  if (protectedMethods.includes(req.method)) {
+    const token = req.body?.csrf;
+
+    if (
+      typeof token !== "string" ||
+      token !== req.session.csrf
+    ) {
+      audit("csrf_rejected", req);
+      return res.status(403).send("Invalid CSRF token");
+    }
   }
+
   next();
 });
 function auth(req, res, next) {
@@ -192,14 +224,24 @@ if (!u || !valid(password, u.password)) {
 //end of secure branch login validation input
 
   attempts.delete(key);
-  // Replace the session ID after login.
-  req.session.regenerate((err) => {
-    if (err) return res.status(500).send("Session error");
-    req.session.user = u.id;
-    audit("login_success", req);
+ // Replace the session ID after successful authentication.
+req.session.regenerate((err) => {
+  if (err) {
+    audit("session_error", req);
+    return res.status(500).send("Session error");
+  }
+
+  req.session.user = u.id;
+
+  // Generate a new CSRF token for the authenticated session.
+  req.session.csrf = crypto.randomBytes(32).toString("hex");
+
+     audit("login_success", req);
+
     res.redirect("/notes");
   });
 });
+
 app.get("/notes", auth, (req, res) => {
   const q = typeof req.query.q === "string" ? req.query.q.slice(0, 200) : "";
   const notes = db
@@ -231,10 +273,22 @@ app.post("/notes/:id/delete", auth, (req, res) => {
   }
   res.redirect("/notes");
 });
+// Destroy the authenticated session when the user logs out for commit 6
 app.post("/logout", auth, (req, res) => {
   audit("logout", req);
-  req.session.destroy(() => {
-    res.clearCookie("connect.sid");
+
+  req.session.destroy((err) => {
+    if (err) {
+      return res.status(500).send("Logout failed");
+    }
+
+    // Remove the session cookie from the browser.
+    res.clearCookie("securenotes.sid", {
+      httpOnly: true,
+      sameSite: "strict",
+      secure: process.env.NODE_ENV === "production",
+    });
+
     res.redirect("/");
   });
 });
