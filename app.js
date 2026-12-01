@@ -9,7 +9,38 @@ db.exec(`PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, password TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES users(id), body TEXT NOT NULL);`);
 app.set("view engine", "ejs");
-app.use(helmet());
+
+// Configure HTTP security headers for commit 7 secure branch
+app.disable("x-powered-by");
+
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'"],
+        imgSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        frameAncestors: ["'none'"],
+        formAction: ["'self'"],
+        upgradeInsecureRequests:
+          process.env.NODE_ENV === "production" ? [] : null,
+      },
+    },
+
+    frameguard: {
+      action: "deny",
+    },
+
+    referrerPolicy: {
+      policy: "no-referrer",
+    },
+
+    strictTransportSecurity:
+      process.env.NODE_ENV === "production",
+  })
+);
 app.use(express.urlencoded({ extended: false, limit: "16kb" }));
 app.use(express.static("public"));
 
@@ -110,11 +141,30 @@ app.use((req, res, next) => {
 
   next();
 });
+// Verify authentication before accessing protected routes
 function auth(req, res, next) {
-  if (!req.session.user) return res.redirect("/");
+  const userId = req.session.user;
+
+  // Reject requests without a valid user identifier.
+  if (!Number.isSafeInteger(userId) || userId <= 0) {
+    audit("access_denied", req);
+    return res.redirect("/");
+  }
+
+  // Confirm that the authenticated account still exists
+  const user = db
+    .prepare("SELECT id FROM users WHERE id=?")
+    .get(userId);
+
+  if (!user) {
+    audit("access_denied", req);
+    delete req.session.user;
+    return res.redirect("/");
+  }
+
   next();
 }
-// Display the registration confirmation once.
+// Display the registration confirmation once
 app.get("/", (req, res) => {
   const registered = req.session.registered === true;
   delete req.session.registered;
@@ -263,14 +313,30 @@ app.post("/notes", auth, (req, res) => {
   );
   res.redirect("/notes");
 });
+// Validate note identifiers and enforce ownership.
 app.post("/notes/:id/delete", auth, (req, res) => {
+  const noteId = Number(req.params.id);
+
+  // Reject invalid note identifiers.
+  if (
+    !/^[1-9]\d*$/.test(req.params.id) ||
+    !Number.isSafeInteger(noteId)
+  ) {
+    audit("input_rejected", req);
+    return res.status(400).send("Invalid note identifier");
+  }
+
+  // Only allow users to delete their own notes.
   const result = db
     .prepare("DELETE FROM notes WHERE id=? AND owner=?")
-    .run(req.params.id, req.session.user);
+    .run(noteId, req.session.user);
+
+  // Reject missing notes and notes owned by other users.
   if (!result.changes) {
     audit("delete_rejected", req);
     return res.sendStatus(404);
   }
+
   res.redirect("/notes");
 });
 // Destroy the authenticated session when the user logs out for commit 6
