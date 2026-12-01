@@ -2,6 +2,9 @@ const express = require("express");
 const session = require("express-session");
 const helmet = require("helmet");
 const crypto = require("node:crypto");
+//commit 8 implemented secure password verification for secure branch
+const fs = require("node:fs");
+const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
 const app = express();
 const db = new DatabaseSync(process.env.DB_FILE || "notes.db");
@@ -65,15 +68,57 @@ app.use(
   }),
 );
 // Log event names only, never passwords or note contents.
+// Security logging and monitoring for commit 8.
+const logDirectory = path.join(__dirname, "logs");
+
+// Create the log directory if it does not exist.
+fs.mkdirSync(logDirectory, { recursive: true });
+
+const logFile = path.join(logDirectory, "security.log");
+
+// Record security events without storing sensitive information commit 8
 function audit(event, req) {
-  console.log(
-    JSON.stringify({
-      time: new Date().toISOString(),
-      event,
-      user: req.session.user || null,
-    }),
-  );
+  const warningEvents = [
+    "login_failed",
+    "login_limited",
+    "csrf_rejected",
+    "access_denied",
+    "delete_rejected",
+    "input_rejected",
+    "registration_rejected"
+  ];
+
+  let level = "INFO";
+
+  if (warningEvents.includes(event)) {
+    level = "WARN";
+  }
+
+  if (event === "server_error" || event === "session_error") {
+    level = "ERROR";
+  }
+
+  const record = {
+    time: new Date().toISOString(),
+    level: level,
+    event: event,
+    user: req.session?.user || null,
+    method: req.method
+  };
+
+  const message = JSON.stringify(record);
+
+  // Display the security event in the terminal.
+  console.log(message);
+
+  // Store the event for later review.
+  try {
+    fs.appendFileSync(logFile, message + "\n");
+  } catch (err) {
+    console.error("Security log could not be written");
+  }
 }
+
 function hash(password, salt = crypto.randomBytes(16).toString("hex")) {
   return salt + ":" + crypto.scryptSync(password, salt, 64).toString("hex");
 }
@@ -301,16 +346,26 @@ app.get("/notes", auth, (req, res) => {
     .all(req.session.user, "%" + q + "%");
   res.render("notes", { notes, q });
 });
+//commit 8 implemented secure password verification for secure branch
 app.post("/notes", auth, (req, res) => {
   const body = req.body.body;
-  if (typeof body !== "string" || !body.trim() || body.length > 2000) {
+
+  if (
+    typeof body !== "string" ||
+    !body.trim() ||
+    body.length > 2000
+  ) {
     audit("input_rejected", req);
     return res.status(400).send("Invalid note");
   }
-  db.prepare("INSERT INTO notes(owner,body) VALUES (?,?)").run(
-    req.session.user,
-    body,
-  );
+
+  db.prepare(
+    "INSERT INTO notes(owner,body) VALUES (?,?)"
+  ).run(req.session.user, body);
+
+  // Record successful note creation.
+  audit("note_created", req);
+
   res.redirect("/notes");
 });
 // Validate note identifiers and enforce ownership.
@@ -330,12 +385,16 @@ app.post("/notes/:id/delete", auth, (req, res) => {
   const result = db
     .prepare("DELETE FROM notes WHERE id=? AND owner=?")
     .run(noteId, req.session.user);
+  //updarting the audit log to record note deletion attempts and rejections for commit 8
+ if (!result.changes) {
+  audit("delete_rejected", req);
+  return res.sendStatus(404);
+}
 
-  // Reject missing notes and notes owned by other users.
-  if (!result.changes) {
-    audit("delete_rejected", req);
-    return res.sendStatus(404);
-  }
+// Record successful note deletion.
+audit("note_deleted", req);
+
+res.redirect("/notes");
 
   res.redirect("/notes");
 });

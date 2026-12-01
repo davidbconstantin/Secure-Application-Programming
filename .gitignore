@@ -5,3 +5,6 @@ node_modules/
 *.log
 playwright-report/
 test-results/
+# Local security logs updated for commit 8
+logs/
+*.log
