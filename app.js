@@ -192,10 +192,15 @@ app.get("/demo/sql", auth, (req, res) => {
       .prepare("SELECT body FROM sample_notes WHERE body LIKE ?")
       .all("%" + search + "%");
 
-    res.json({
-      constructedQuery: unsafeQuery,
-      parameterisedResults: safeResults
-    });
+   // Display the difference between the two query methods for commit 10
+res.json({
+  userInput: search,
+  insecureQuery: unsafeQuery,
+  secureQuery: "SELECT body FROM sample_notes WHERE body LIKE ?",
+  boundParameter: "%" + search + "%",
+  secureResults: safeResults,
+  resultCount: safeResults.length
+});
   } finally {
     demo.close();
   }
