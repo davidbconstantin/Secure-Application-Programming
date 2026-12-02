@@ -396,7 +396,6 @@ audit("note_deleted", req);
 
 res.redirect("/notes");
 
-  res.redirect("/notes");
 });
 // Destroy the authenticated session when the user logs out for commit 6
 app.post("/logout", auth, (req, res) => {

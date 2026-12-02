@@ -8,3 +8,7 @@ test-results/
 # Local security logs updated for commit 8
 logs/
 *.log
+# Playwright generated test results
+test-results/
+playwright-report/
+playwright/.cache/
