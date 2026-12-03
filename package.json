@@ -2,16 +2,20 @@
   "name": "securenotes",
   "version": "0.1.0",
   "private": true,
-  "scripts": {
-    "start": "node app.js"
-  },
+ "scripts": {
+  "start": "node app.js",
+  "test": "playwright test"
+},
   "dependencies": {
+    "ejs": "^3.1.10",
     "express": "^5.1.0",
     "express-session": "^1.18.1",
-    "helmet": "^8.1.0",
-    "ejs": "^3.1.10"
+    "helmet": "^8.1.0"
   },
   "engines": {
     "node": ">=22.13"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2"
   }
 }
