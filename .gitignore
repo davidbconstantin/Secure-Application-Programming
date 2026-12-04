@@ -1,14 +1,19 @@
 node_modules/
+
 *.db
-*.db-*
+*.db-shm
+*.db-wal
+*.db-journal
+*.sqlite
+*.sqlite3
+
 .env
-*.log
-playwright-report/
-test-results/
-# Local security logs updated for commit 8
+.env.*
+!.env.example
+
 logs/
 *.log
-# Playwright generated test results
+
 test-results/
 playwright-report/
 playwright/.cache/
